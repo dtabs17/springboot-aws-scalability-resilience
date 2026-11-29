@@ -1,110 +1,139 @@
 # Spring Boot AWS Scalability and Resilience
 
-An investigation into how horizontal scaling affects the performance and resilience of a Spring Boot Product Service deployed on AWS.
+An investigation into how horizontal scaling affects the performance and resilience of a Spring Boot application deployed on AWS.
 
-The system has two REST services: **Product Service** and **Coupon Service**. The focus of the project was deploying and scaling Product Service, measuring its behaviour under load, and observing what happens when an EC2 instance fails.
+The system consists of two REST services: **Product Service** and **Coupon Service**. The project focused on designing and deploying the AWS infrastructure, horizontally scaling Product Service, measuring performance under load, and evaluating recovery following an EC2 instance failure.
 
 ## Architecture
 
 ![AWS architecture used for the scalability and resilience experiments](docs/architecture.png)
 
-- **Product Service:** Spring Boot application on EC2, behind an Application Load Balancer (ALB) and managed by an Auto Scaling Group (ASG) across two Availability Zones.
-- **Coupon Service:** A separate Spring Boot application on a single EC2 instance, called by Product Service when creating a product with a coupon.
-- **Database:** Amazon RDS MySQL, with separate logical `productdb` and `coupondb` databases on one Single-AZ DB instance.
-- **Deployment:** Executable Java 17 JARs managed by `systemd`; a custom AMI and launch template provisioned Product instances.
-- **Configuration:** AWS Systems Manager Parameter Store and instance IAM roles for Product runtime configuration.
+- **Product Service:** Spring Boot application running on EC2, behind an Application Load Balancer (ALB) and managed by an Auto Scaling Group (ASG) across two Availability Zones.
+- **Coupon Service:** Separate Spring Boot application running on a single EC2 instance, called by Product Service when creating a product with a coupon.
+- **Database:** Amazon RDS MySQL, with separate logical `productdb` and `coupondb` databases hosted on one Single-AZ DB instance.
+- **Deployment:** Executable Java 17 JARs managed by `systemd`, with a custom AMI and launch template for repeatable Product instance provisioning.
+- **Configuration:** AWS Systems Manager Parameter Store and instance IAM roles for externalised Product Service configuration.
+- **Networking:** Dedicated VPC with public and private subnets across two Availability Zones and security-group-based access controls.
 - **Monitoring and testing:** Amazon CloudWatch and Grafana k6.
 
-The diagram shows the environment used for the experiments. The AWS resources have since been deleted.
+## Experiments and Results
 
-## Experiments and results
+### 1. Horizontal Scaling
 
-### 1. One versus two Product instances
+Grafana k6 was used to generate two-minute, constant-arrival-rate GET workloads through the ALB at five fixed request rates. Each workload was executed with one Product instance and then with two.
 
-Grafana k6 ran two-minute GET workloads through the ALB at five fixed rates, first with one Product instance and then with two.
-
-| Target RPS | Achieved RPS (1 / 2 instances) | p95 latency, ms (1 / 2) | Dropped iterations (1 / 2) |
+| Target RPS | Achieved RPS (1 / 2 instances) | p95 latency, ms (1 / 2 instances) | Dropped iterations (1 / 2 instances) |
 | ---: | ---: | ---: | ---: |
 | 30 | 30.00 / 29.97 | 44.47 / 49.65 | 0 / 0 |
 | 100 | 99.94 / 99.98 | 42.54 / 50.09 | 0 / 0 |
 | 200 | 199.96 / 199.96 | 45.20 / 62.88 | 0 / 0 |
 | 400 | 399.43 / 399.60 | 55.33 / 34.66 | 57 / 38 |
-| 600 | 598.06 / 580.68 | 28.23 / 100.20 | 199 / 1,220 (initial) |
+| 600 | 598.06 / 580.68 | 28.23 / 100.20 | 199 / 1,220 |
 
-At **400 RPS**, two instances reduced p95 latency by about **37%**. At lower loads, there was no clear benefit. The initial two-instance test at 600 RPS reached k6's 300-VU limit, so I repeated it:
+At **400 RPS**, two instances reduced p95 latency by approximately **37%**. At lower request rates, there was no clear performance benefit.
+
+All HTTP requests issued during the fixed-capacity tests returned HTTP 200.
+
+The initial two-instance test at 600 RPS reached k6's configured limit of 300 virtual users (VUs), prompting further investigation.
 
 | Two-instance test at 600 RPS | Maximum VUs | Client network | Achieved RPS | Dropped iterations |
 | --- | ---: | --- | ---: | ---: |
-| Original test | 300 | Unstable Wi-Fi | 580.68 | 1,220 |
-| Increased VU limit | 600 | Unstable Wi-Fi | 594.17 | 683 |
+| Original test | 300 | Wi-Fi | 580.68 | 1,220 |
+| Increased VU limit | 600 | Wi-Fi | 594.17 | 683 |
 | Increased VU limit, phone hotspot | 600 | Phone hotspot | 598.91 | 102 |
 
-Dropped iterations are scheduled k6 iterations that could not start, not HTTP errors. Changing the VU limit and network reduced them from **1,220 to 102**, but the hotspot run also had higher p95 latency (205.10 ms). These results show that client-side conditions affected the test and do not establish an AWS-side cause for the initial 600 RPS result.
+Dropped iterations are scheduled k6 iterations that could not start, rather than failed HTTP requests.
 
-### 2. Automatic scaling
+Changing the VU limit and client network reduced dropped iterations from **1,220 to 102**, although the hotspot test recorded a higher p95 latency of 205.10 ms.
 
-A target-tracking policy used **3,000 ALB requests per target per minute**, with an ASG capacity range of **1 to 3 instances**. Under a 150 RPS workload lasting 12 minutes, the ASG scaled **1 to 3 instances**. After the test, it scaled back to **1**. The policy threshold was selected to make elasticity observable, not as a production-validated capacity limit.
+These results demonstrate the influence of load-generation capacity and network conditions on the measurements. They do not establish whether the second Product instance improved or degraded performance at 600 RPS.
 
-### 3. Controlled failure and recovery
+### 2. Automatic Scaling
 
-With two healthy Product instances, k6 sent 100 RPS for 15 minutes while one EC2 instance was deliberately terminated. AWS launched a replacement and healthy capacity returned to two instances in approximately **1 to 2 minutes**.
+A target-tracking scaling policy was configured using the following settings:
 
-However, **1,026 of 89,181 completed requests (1.15%) failed**. CloudWatch also recorded 1,026 ALB-generated 5XX responses around the termination. Automatic replacement worked, but the client experience was not uninterrupted.
+| Configuration | Value |
+| --- | --- |
+| Scaling metric | `ALBRequestCountPerTarget` |
+| Target value | 3,000 requests per target per minute |
+| Minimum capacity | 1 instance |
+| Maximum capacity | 3 instances |
+| Initial desired capacity | 1 instance |
+| Instance warmup | 300 seconds |
 
-## Engineering decisions and limitations
+During a sustained workload of 150 RPS over 12 minutes, the ASG automatically scaled from **one to three Product instances**. Once the workload ended, capacity gradually returned to one instance without manual intervention.
 
-- **JAR deployment instead of Docker:** Kept the EC2-focused experiment simpler, at the expense of container-based runtime consistency and portability.
-- **Custom AMI:** Improved repeatability of instance launches, but application and Java updates require a new image.
-- **Request-based Auto Scaling:** Better suited to demonstrating elasticity in these tests than CPU-based scaling, since observed average CPU was relatively low.
-- **Shared Single-AZ RDS and one Coupon EC2:** Reduced costs and kept the investigation focused on Product Service, but left important shared failure risks.
-- **Public application networking and HTTP:** Appropriate only for this controlled investigation; a production deployment would need stronger network isolation and HTTPS.
+The scaling threshold was selected to demonstrate elasticity rather than represent a production-validated capacity limit.
 
-The load tests were short, most conditions were tested once, and the client connection was not consistent across all runs. The GET workload also did not exercise coupon-backed product creation under load. The results should therefore be treated as an investigation, not a production capacity benchmark.
+### 3. Controlled Failure and Recovery
 
-**Next experiment:** Compare planned instance removal with an abrupt failure, reviewing ALB health checks, traffic routing and connection draining. Repeat the same failure workload and compare 5XX errors and recovery behaviour.
+With two healthy Product instances serving traffic, one EC2 instance was deliberately terminated during a 15-minute workload of 100 RPS.
 
-## Repository structure
+The ASG automatically launched a replacement, restoring healthy target capacity within approximately one to two minutes.
+
+| Metric | Result |
+| --- | ---: |
+| Completed HTTP requests | 89,181 |
+| Successful HTTP requests | 88,155 |
+| Failed HTTP requests | 1,026 |
+| HTTP failure rate | 1.15% |
+| Dropped iterations | 820 |
+| ALB-generated 5XX responses | 1,026 |
+
+Although automatic instance replacement worked, the failure caused a temporary interruption to client requests.
+
+The results highlight the distinction between automatic infrastructure recovery and uninterrupted service availability.
+
+## Engineering Decisions
+
+| Decision | Rationale | Trade-off |
+| --- | --- | --- |
+| Executable JAR deployment instead of Docker | Reduced deployment complexity for the EC2-focused investigation. | Less portable runtime packaging and greater reliance on instance configuration. |
+| Separate logical databases | Established clearer data ownership between services. | Both databases still share the same underlying RDS instance. |
+| Dedicated database accounts | Scoped each application's database permissions to its own logical database. | Additional credential and permission management. |
+| Custom AMI and launch template | Improved consistency and repeatability of Product instance provisioning. | Application and runtime updates require image maintenance. |
+| Parameter Store and IAM roles | Externalised runtime configuration without embedding credentials in the reusable AMI. | Introduced configuration retrieval and network dependencies during startup. |
+| Request-based Auto Scaling | Allowed scaling to respond to request volume despite relatively low observed CPU utilisation. | The target value requires further validation before production use. |
+| Single-AZ RDS and one Coupon instance | Reduced infrastructure costs and isolated the Product scaling investigation. | Retained shared dependencies and single points of failure. |
+| Security-group-based access controls | Restricted communication between infrastructure components without relying on fixed Product instance IP addresses. | Requires careful management of network access rules. |
+
+## Limitations
+
+- Fixed-capacity load tests were short, and most test conditions were executed only once.
+- Client network conditions varied between experiments, limiting the reliability of higher-load comparisons.
+- GET workloads did not exercise coupon-backed product creation under load.
+- Coupon Service and Single-AZ RDS remain potential single points of failure in the architecture.
+- Availability Zone failure and database failover were not tested.
+- Public IPv4 assignment and unencrypted HTTP were deployment compromises. A production environment would require stronger network isolation and HTTPS.
+
+The results demonstrate observed system behaviour under specific experimental conditions rather than establish production capacity limits.
+
+## Future Improvements
+
+- Compare graceful instance removal with abrupt EC2 termination.
+- Investigate ALB health detection, traffic routing and connection draining to reduce client-facing errors during instance failure.
+- Repeat load tests using a dedicated load generator and consistent network conditions.
+- Evaluate Coupon Service redundancy and Multi-AZ RDS deployment.
+- Introduce private application networking and HTTPS.
+- Define AWS infrastructure using infrastructure as code to support repeatable deployments.
+
+## Repository Structure
 
 ```text
-productservice/    Spring Boot Product API
-couponservice/     Spring Boot Coupon API
+.
+├── docs/
+│   └── architecture.png
+└── README.md
 ```
 
-The AWS infrastructure was configured manually for the investigation. This repository documents the architecture and measured behaviour rather than providing infrastructure-as-code for automatic redeployment.
+This repository focuses on the cloud infrastructure, engineering decisions, experimental methodology and measured results. The underlying application source code is outside its scope.
 
-## Running locally
+## Deployment Status
 
-Prerequisites: **Java 17**, **Maven**, and **MySQL**. The Maven projects also use a Java 17 toolchain configuration.
+The AWS infrastructure was provisioned and configured manually during the investigation and has since been decommissioned.
 
-1. Create two MySQL databases named `productdb` and `coupondb`.
-2. In each service folder, create a local `.env` file next to `pom.xml`. These files are intentionally excluded from Git.
-3. Supply the following values for Coupon Service:
+The repository serves as a record of the architecture and experimental findings rather than an automated deployment solution.
 
-   ```properties
-   DB_URL=jdbc:mysql://localhost:3306/coupondb
-   DB_USERNAME=your_local_mysql_user
-   DB_PASSWORD=your_local_mysql_password
-   ```
+## Author
 
-4. Supply the following values for Product Service:
-
-   ```properties
-   DB_URL=jdbc:mysql://localhost:3306/productdb
-   DB_USERNAME=your_local_mysql_user
-   DB_PASSWORD=your_local_mysql_password
-   COUPON_SERVICE_URL=http://localhost:9091/couponapi/coupons/
-   ```
-
-5. Start Coupon Service, then Product Service, from their respective project folders:
-
-   ```bash
-   mvn spring-boot:run
-   ```
-
-Coupon Service listens on port **9091** and Product Service on **9090**. Example endpoints:
-
-- `GET http://localhost:9091/couponapi/coupons`
-- `GET http://localhost:9091/couponapi/coupons/{code}`
-- `GET http://localhost:9090/productapi/products`
-
-Product creation uses `POST /productapi/products` and requires an existing coupon code in the current implementation.
+David Adebanwo
