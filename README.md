@@ -6,6 +6,8 @@ The system has two REST services: **Product Service** and **Coupon Service**. Th
 
 ## Architecture
 
+![AWS architecture used for the scalability and resilience experiments](docs/architecture.png)
+
 - **Product Service:** Spring Boot application on EC2, behind an Application Load Balancer (ALB) and managed by an Auto Scaling Group (ASG) across two Availability Zones.
 - **Coupon Service:** A separate Spring Boot application on a single EC2 instance, called by Product Service when creating a product with a coupon.
 - **Database:** Amazon RDS MySQL, with separate logical `productdb` and `coupondb` databases on one Single-AZ DB instance.
@@ -13,7 +15,7 @@ The system has two REST services: **Product Service** and **Coupon Service**. Th
 - **Configuration:** AWS Systems Manager Parameter Store and instance IAM roles for Product runtime configuration.
 - **Monitoring and testing:** Amazon CloudWatch and Grafana k6.
 
-The AWS environment was built for the investigation and is not maintained as a public live service.
+The diagram shows the environment used for the experiments. The AWS resources have since been deleted.
 
 ## Experiments and results
 
