@@ -18,6 +18,8 @@ The system consists of two REST services: **Product Service** and **Coupon Servi
 
 ## Experiments and Results
 
+See [Load Testing](experiments/README.md) for the reusable k6 script, workload configurations and execution instructions.
+
 ### 1. Horizontal Scaling
 
 Grafana k6 was used to generate two-minute, constant-arrival-rate GET workloads through the ALB at five fixed request rates. Each workload was executed with one Product instance and then with two.
@@ -123,6 +125,10 @@ The results demonstrate observed system behaviour under specific experimental co
 .
 ├── docs/
 │   └── architecture.png
+├── experiments/
+│   ├── k6/
+│   │   └── product-get.js
+│   └── README.md
 └── README.md
 ```
 
