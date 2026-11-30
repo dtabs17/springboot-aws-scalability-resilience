@@ -1,0 +1,2 @@
+target_rps,duration_seconds,preallocated_vus,max_vus,achieved_rps,http_requests,http_200,failed_http_requests,dropped_iterations,mean_http_ms,p95_http_ms,max_http_ms,successful_mean_http_ms,successful_p95_http_ms,alb_generated_5xx
+100,900,100,300,99.079549,89181,88155,1026,820,85.17,21.70,10230,11.13,18.96,1026
