@@ -98,6 +98,8 @@ A coupon-backed Product POST through the ALB returned HTTP 200, applying a disco
 
 ## Engineering Decisions
 
+See the [Architecture Decision Records](docs/decisions/README.md) for the context, alternatives, consequences and validation behind the main engineering decisions.
+
 | Decision | Rationale | Trade-off |
 | --- | --- | --- |
 | Executable JAR deployment instead of Docker | Reduced deployment complexity for the EC2-focused investigation. | Less portable runtime packaging and greater reliance on instance configuration. |
@@ -134,7 +136,8 @@ The results demonstrate observed system behaviour under specific experimental co
 ```text
 .
 ├── docs/
-│   └── architecture.png
+│   ├── architecture.png
+│   └── decisions/
 ├── experiments/
 │   ├── k6/
 │   │   └── product-get.js
