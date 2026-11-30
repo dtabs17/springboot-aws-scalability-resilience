@@ -18,7 +18,7 @@ The system consists of two REST services: **Product Service** and **Coupon Servi
 
 ## Experiments and Results
 
-See [Load Testing](experiments/README.md) for the reusable k6 script, workload configurations and execution instructions.
+See [Load Testing](experiments/README.md) for the reusable k6 script, workload configurations and execution instructions. The [experimental evidence](results/README.md) contains the original screenshots, comparison graphs and transcribed measurement datasets.
 
 ### 1. Horizontal Scaling
 
@@ -34,7 +34,9 @@ Grafana k6 was used to generate two-minute, constant-arrival-rate GET workloads 
 
 At **400 RPS**, two instances reduced p95 latency by approximately **37%**. At lower request rates, there was no clear performance benefit.
 
-All HTTP requests issued during the fixed-capacity tests returned HTTP 200.
+![p95 HTTP response time for one and two Product instances](results/horizontal-scaling/p95-latency.png)
+
+All HTTP requests issued during the fixed-capacity tests returned HTTP 200. See the [fixed-capacity measurements](results/horizontal-scaling/fixed-capacity.csv) and [dropped iterations graph](results/horizontal-scaling/dropped-iterations.png) for the complete comparison.
 
 The initial two-instance test at 600 RPS reached k6's configured limit of 300 virtual users (VUs), prompting further investigation.
 
@@ -65,7 +67,9 @@ A target-tracking scaling policy was configured using the following settings:
 
 During a sustained workload of 150 RPS over 12 minutes, the ASG automatically scaled from **one to three Product instances**. Once the workload ended, capacity gradually returned to one instance without manual intervention.
 
-The scaling threshold was selected to demonstrate elasticity rather than represent a production-validated capacity limit.
+![CloudWatch requests per target and healthy Product targets during automatic scaling](results/elasticity/requests-per-target-and-healthy-hosts.png)
+
+The scaling threshold was selected to demonstrate elasticity rather than represent a production-validated capacity limit. See the [scaling activity history](results/elasticity/asg-activity.png) for the recorded AWS events.
 
 ### 3. Controlled Failure and Recovery
 
@@ -84,7 +88,13 @@ The ASG automatically launched a replacement, restoring healthy target capacity 
 
 Although automatic instance replacement worked, the failure caused a temporary interruption to client requests.
 
-The results highlight the distinction between automatic infrastructure recovery and uninterrupted service availability.
+![Healthy Product targets during deliberate instance termination and recovery](results/resilience/healthy-hosts.png)
+
+The results highlight the distinction between automatic infrastructure recovery and uninterrupted service availability. The [ALB 5XX graph](results/resilience/alb-5xx-errors.png), [target connection errors](results/resilience/target-connection-errors.png) and [k6 output](results/resilience/k6-summary.png) provide supporting evidence.
+
+### Functional validation
+
+A coupon-backed Product POST through the ALB returned HTTP 200, applying a discount to the original product price of 300.00 and returning 290.00. See the [Postman evidence](results/validation/coupon-backed-post.png). This was a functional integration check, not a load test of Coupon Service.
 
 ## Engineering Decisions
 
@@ -128,6 +138,12 @@ The results demonstrate observed system behaviour under specific experimental co
 ├── experiments/
 │   ├── k6/
 │   │   └── product-get.js
+│   └── README.md
+├── results/
+│   ├── horizontal-scaling/
+│   ├── elasticity/
+│   ├── resilience/
+│   ├── validation/
 │   └── README.md
 └── README.md
 ```
