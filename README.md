@@ -2,7 +2,7 @@
 
 An investigation into how horizontal scaling affects the performance and resilience of a Spring Boot application deployed on AWS.
 
-The system consists of two REST services: **Product Service** and **Coupon Service**. The project focused on designing and deploying the AWS infrastructure, horizontally scaling Product Service, measuring performance under load, and evaluating recovery following an EC2 instance failure.
+I used two pre-existing Spring Boot REST services, **Product Service** and **Coupon Service**, as the experimental workload. My work focused on designing and deploying the AWS infrastructure, horizontally scaling Product Service, measuring performance under load and evaluating recovery following an EC2 instance failure.
 
 ## Architecture
 
@@ -131,10 +131,24 @@ The results demonstrate observed system behaviour under specific experimental co
 - Introduce private application networking and HTTPS.
 - Define AWS infrastructure using infrastructure as code to support repeatable deployments.
 
+## Repository Validation
+
+[GitHub Actions](https://github.com/dtabs17/springboot-aws-scalability-resilience/actions/workflows/validate.yml) checks local documentation links, CSV structure and request-count consistency, and runs the k6 workload against a local HTTP stub on pushes and pull requests to `main`. These checks do not reproduce the AWS experiments or validate cloud infrastructure performance.
+
+To run the checks locally, install Python 3.9 or later and [k6](https://grafana.com/docs/k6/latest/set-up/install-k6/), then run from the repository root:
+
+```sh
+python scripts/check_repository.py
+python tests/smoke_test.py
+```
+
+Use `python3` if that is how Python is installed on your system.
+
 ## Repository Structure
 
 ```text
 .
+├── .github/
 ├── docs/
 │   ├── architecture.png
 │   └── decisions/
@@ -148,6 +162,8 @@ The results demonstrate observed system behaviour under specific experimental co
 │   ├── resilience/
 │   ├── validation/
 │   └── README.md
+├── scripts/
+├── tests/
 └── README.md
 ```
 
