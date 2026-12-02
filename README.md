@@ -1,5 +1,7 @@
 # Spring Boot AWS Scalability and Resilience
 
+[![Repository validation](https://github.com/dtabs17/springboot-aws-scalability-resilience/actions/workflows/validate.yml/badge.svg?branch=main&event=push)](https://github.com/dtabs17/springboot-aws-scalability-resilience/actions/workflows/validate.yml)
+
 An investigation into how horizontal scaling affects the performance and resilience of a Spring Boot application deployed on AWS.
 
 I used two pre-existing Spring Boot REST services, **Product Service** and **Coupon Service**, as the experimental workload. My work focused on designing and deploying the AWS infrastructure, horizontally scaling Product Service, measuring performance under load and evaluating recovery following an EC2 instance failure.
